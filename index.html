@@ -85,11 +85,26 @@
   <div class="app-shell" id="app-shell" hidden>
     <!-- ヘッダー -->
     <header class="app-header">
-      <div class="header-title-wrap">
-        <h1 class="app-title">ゆるっと体重メモ</h1>
-        <span class="mode-badge" id="header-mode-badge" hidden>☕ キープ期間中</span>
+      <div class="header-top-row">
+        <div class="header-title-area">
+          <div class="header-title-wrap">
+            <h1 class="app-title">ゆるっと体重メモ</h1>
+            <span class="mode-badge" id="header-mode-badge" hidden>☕ キープ期間中</span>
+          </div>
+          <p class="header-subtitle" id="header-subtitle">測れる日だけで、じゅうぶん。</p>
+        </div>
+        <button
+          type="button"
+          class="eye-toggle-btn"
+          id="quick-hide-btn"
+          aria-pressed="false"
+          aria-label="体重の表示を隠す・表示する"
+          title="体重を隠す／表示する"
+        >
+          <span class="eye-icon" id="quick-hide-icon" aria-hidden="true">👁</span>
+          <span class="eye-label" id="quick-hide-label">隠す</span>
+        </button>
       </div>
-      <p class="header-subtitle" id="header-subtitle">測れる日だけで、じゅうぶん。</p>
     </header>
 
     <!-- メインコンテンツ -->
@@ -139,8 +154,16 @@
               aria-label="体重（kg）"
               value="55.0"
             >
+            <button
+              type="button"
+              id="weight-masked"
+              class="weight-masked"
+              aria-label="体重は伏字で隠されています"
+              hidden
+            >**.*</button>
             <span class="weight-unit">kg</span>
           </div>
+          <p class="weight-delta-hint" id="weight-delta-hint" hidden></p>
 
           <!-- 増減ステップボタン -->
           <div class="step-buttons" role="group" aria-label="体重を微調整">
@@ -378,6 +401,7 @@
                     inputmode="decimal"
                     placeholder="例: 52.0"
                   >
+                  <span class="text-input masked-input-box" id="goal-weight-masked" hidden>**.*</span>
                   <span>kg</span>
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" id="save-goal-btn">設定</button>
@@ -385,6 +409,23 @@
               </div>
               <div class="goal-step-box" id="settings-milestone-box" hidden></div>
             </div>
+          </div>
+
+          <!-- 体重を隠すモード（目隠し設定） -->
+          <div class="card settings-card">
+            <div class="toggle-row">
+              <div class="toggle-row-text">
+                <h2 class="settings-heading">体重を伏字で隠す</h2>
+                <p class="setting-hint">体重の数値を「**.* kg」にして、増減や流れだけ見られます。</p>
+              </div>
+              <label class="toggle-switch" for="hide-weight-toggle" aria-label="体重を伏字で隠す">
+                <input type="checkbox" id="hide-weight-toggle">
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            <p class="setting-hint temp-override-note" id="hide-weight-temp-note" hidden>
+              ※ 画面上の👁ボタンで一時的に切り替え中です（次回起動時はこのスイッチの設定に戻ります）
+            </p>
           </div>
 
           <!-- テーマカラー -->
@@ -509,6 +550,10 @@
         <div class="setting-block" id="edit-weight-group">
           <label class="setting-label" for="edit-weight">体重 (kg)</label>
           <input type="number" id="edit-weight" class="text-input full-width" step="0.1" min="20" max="250" inputmode="decimal">
+          <div id="edit-weight-masked-wrap" hidden>
+            <div class="text-input full-width masked-input-box">**.* kg</div>
+            <p class="setting-hint">体重の数値を変更するときは、画面上の👁ボタンで伏字を解除してください。</p>
+          </div>
         </div>
 
         <div class="setting-block">

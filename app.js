@@ -4,6 +4,7 @@
   const STORAGE_KEY = 'yurutto_weight_app_v1';
   const PASSCODE_STORAGE_KEY = 'yurutto_passcode_v1';
   const DEFAULT_WEIGHT = 55.0;
+  const MASKED_WEIGHT = '**.*';
 
   const THEME_META_COLORS = {
     green: '#6f9e86',
@@ -56,7 +57,8 @@
     settings: {
       goalWeight: null,
       mode: 'lose', // 'lose' | 'keep'
-      theme: 'green'
+      theme: 'green',
+      hideWeight: false
     },
     passcode: {
       initialized: false,
@@ -75,6 +77,9 @@
       activeView: 'record',
       activeSubtab: 'list',
       selectedDate: '',
+      draftWeight: DEFAULT_WEIGHT,
+      draftBaseWeight: DEFAULT_WEIGHT,
+      hideWeight: false,
       selectedStamps: new Set(),
       selectedMood: null,
       chartRange: '1m', // '1m' | '3m' | 'all'
@@ -82,7 +87,8 @@
       showRaw: true,
       welcomeDismissed: false,
       welcomeMessage: '',
-      editingOriginalDate: null
+      editingOriginalDate: null,
+      editingWeight: DEFAULT_WEIGHT
     }
   };
 
@@ -158,6 +164,15 @@
     return `${r > 0 ? '+' : ''}${r.toFixed(1)} kg`;
   }
 
+  function isWeightHidden() {
+    return Boolean(state.ui.hideWeight);
+  }
+
+  function formatWeightNum(val) {
+    if (isWeightHidden()) return MASKED_WEIGHT;
+    return val.toFixed(1);
+  }
+
   function pickRandom(list) {
     return list[Math.floor(Math.random() * list.length)];
   }
@@ -180,7 +195,9 @@
             : null;
         state.settings.mode = s.mode === 'keep' ? 'keep' : 'lose';
         state.settings.theme = THEME_META_COLORS[s.theme] ? s.theme : 'green';
+        state.settings.hideWeight = Boolean(s.hideWeight);
       }
+      state.ui.hideWeight = state.settings.hideWeight;
     } catch (e) {
       console.warn('データの読み込みに失敗しました:', e);
     }
@@ -334,6 +351,29 @@
       badge.hidden = true;
       sub.textContent = '測れる日だけで、じゅうぶん。';
     }
+    updateQuickHideButton();
+  }
+
+  function updateQuickHideButton() {
+    const btn = document.getElementById('quick-hide-btn');
+    const label = document.getElementById('quick-hide-label');
+    if (!btn || !label) return;
+    const hidden = isWeightHidden();
+    btn.classList.toggle('active', hidden);
+    btn.setAttribute('aria-pressed', String(hidden));
+    label.textContent = hidden ? '伏字中' : '隠す';
+  }
+
+  function refreshAllWeightDisplays() {
+    updateQuickHideButton();
+    renderRecordWeightDisplay();
+    if (state.ui.activeView === 'graph') {
+      renderGraphView();
+    } else if (state.ui.activeView === 'history') {
+      renderHistoryAndSettings();
+    } else {
+      renderSettingsPanel();
+    }
   }
 
   /* ---------- 1. 記録画面 ---------- */
@@ -388,27 +428,57 @@
       memoInput.value = existing.memo || '';
 
       if (existing.isPass) {
-        weightInput.value = getLatestWeight(dateStr).toFixed(1);
+        const latest = getLatestWeight(dateStr);
+        state.ui.draftWeight = latest;
+        state.ui.draftBaseWeight = latest;
         statusPill.textContent = '🍵 この日は「お休み」で記録済み';
         statusPill.hidden = false;
         saveBtn.textContent = '体重で上書き保存';
       } else {
-        weightInput.value = existing.weight.toFixed(1);
+        state.ui.draftWeight = existing.weight;
+        state.ui.draftBaseWeight = existing.weight;
         statusPill.textContent = '✓ この日の記録を編集中';
         statusPill.hidden = false;
         saveBtn.textContent = '記録を更新する';
       }
       memoDetails.open = Boolean(existing.memo);
     } else {
-      weightInput.value = getLatestWeight(dateStr).toFixed(1);
+      const latest = getLatestWeight(dateStr);
+      state.ui.draftWeight = latest;
+      state.ui.draftBaseWeight = latest;
       statusPill.hidden = true;
       saveBtn.textContent = '記録を保存する';
       memoInput.value = '';
       memoDetails.open = false;
     }
 
+    weightInput.value = state.ui.draftWeight.toFixed(1);
+    renderRecordWeightDisplay();
     syncStampAndMoodButtons();
     updateMemoPreview();
+  }
+
+  function renderRecordWeightDisplay() {
+    const weightInput = document.getElementById('weight-input');
+    const weightMasked = document.getElementById('weight-masked');
+    const deltaHint = document.getElementById('weight-delta-hint');
+    const hidden = isWeightHidden();
+
+    weightInput.value = state.ui.draftWeight.toFixed(1);
+    weightInput.hidden = hidden;
+    weightMasked.hidden = !hidden;
+
+    if (hidden) {
+      const delta = round1(state.ui.draftWeight - state.ui.draftBaseWeight);
+      if (delta !== 0) {
+        deltaHint.textContent = `表示値から ${formatDiff(delta)} 調整中`;
+        deltaHint.hidden = false;
+      } else {
+        deltaHint.hidden = true;
+      }
+    } else {
+      deltaHint.hidden = true;
+    }
   }
 
   function syncStampAndMoodButtons() {
@@ -432,23 +502,31 @@
 
   function adjustWeight(delta) {
     const input = document.getElementById('weight-input');
-    const current = parseFloat(input.value);
-    const base = Number.isFinite(current) ? current : getLatestWeight();
-    const next = clampWeight(base + delta);
-    input.value = next.toFixed(1);
+    let base = state.ui.draftWeight;
+    if (!isWeightHidden()) {
+      const current = parseFloat(input.value);
+      if (Number.isFinite(current)) base = current;
+    }
+    state.ui.draftWeight = clampWeight(base + delta);
+    renderRecordWeightDisplay();
   }
 
   function handleSaveWeight() {
     const input = document.getElementById('weight-input');
-    const parsed = parseFloat(input.value);
+    let parsed = state.ui.draftWeight;
+    if (!isWeightHidden()) {
+      parsed = parseFloat(input.value);
+    }
     if (!Number.isFinite(parsed) || parsed < 20 || parsed > 250) {
       showToast('体重は 20.0〜250.0 kg の範囲で入力してください');
-      input.focus();
+      if (!isWeightHidden()) input.focus();
       return;
     }
 
     const weight = clampWeight(parsed);
-    input.value = weight.toFixed(1);
+    state.ui.draftWeight = weight;
+    state.ui.draftBaseWeight = weight;
+    renderRecordWeightDisplay();
 
     upsertRecord({
       date: state.ui.selectedDate,
@@ -533,7 +611,7 @@
       const diff = round1(latest.weight - prev.weight);
       prevVal.textContent = formatDiff(diff);
       if (diff < 0) prevVal.classList.add('is-down');
-      prevSub.textContent = `${formatShortDate(prev.date)}（${prev.weight.toFixed(1)}kg）比`;
+      prevSub.textContent = `${formatShortDate(prev.date)}（${formatWeightNum(prev.weight)}kg）比`;
     }
 
     if (allWeights.length < 2) {
@@ -566,7 +644,7 @@
       const diff = round1(latest.weight - bestCandidate.weight);
       monthVal.textContent = formatDiff(diff);
       if (diff < 0) monthVal.classList.add('is-down');
-      monthSub.textContent = `${formatShortDate(bestCandidate.date)}（${bestCandidate.weight.toFixed(1)}kg）比`;
+      monthSub.textContent = `${formatShortDate(bestCandidate.date)}（${formatWeightNum(bestCandidate.weight)}kg）比`;
     }
   }
 
@@ -591,7 +669,7 @@
       const bottles = round1(lost / 0.5);
       icon.textContent = '🧴';
       title.textContent = `はじめから ${lost.toFixed(1)}kg 減！ 500mlペットボトル約 ${bottles.toFixed(1)} 本分`;
-      sub.textContent = `${formatShortDate(first.date)}（${first.weight.toFixed(1)}kg）からの変化です。じわじわ積み重なっています ✨`;
+      sub.textContent = `${formatShortDate(first.date)}（${formatWeightNum(first.weight)}kg）からの変化です。じわじわ積み重なっています ✨`;
     } else if (diff === 0) {
       icon.textContent = '🌿';
       title.textContent = 'はじめの記録から ±0.0kg で安定キープ中';
@@ -629,14 +707,14 @@
 
     if (remaining <= 0) {
       icon.textContent = '🎉';
-      title.textContent = `目標の ${goal.toFixed(1)}kg を達成中です！`;
+      title.textContent = `目標の ${formatWeightNum(goal)}kg を達成中です！`;
       sub.textContent = '設定から「キープモード」に切り替えて、ゆったり維持するのもおすすめです。';
     } else {
       const miniStep = remaining > 0.5 ? round1(current - 0.5) : goal;
       const stepDiff = round1(current - miniStep);
       icon.textContent = '🌱';
-      title.textContent = `小さな通過点：まずは -${stepDiff.toFixed(1)}kg（${miniStep.toFixed(1)}kg）`;
-      sub.textContent = `目標 ${goal.toFixed(1)}kg まであと ${remaining.toFixed(1)}kg。少しずつで大丈夫。`;
+      title.textContent = `小さな通過点：まずは -${stepDiff.toFixed(1)}kg（${formatWeightNum(miniStep)}kg）`;
+      sub.textContent = `目標 ${formatWeightNum(goal)}kg まであと ${remaining.toFixed(1)}kg。少しずつで大丈夫。`;
     }
   }
 
@@ -664,7 +742,7 @@
     emptyEl.hidden = true;
 
     const latest = points[points.length - 1];
-    infoEl.textContent = `${formatShortDate(latest.date)}：${latest.weight.toFixed(1)}kg（ゆるい平均 ${maMap.get(latest.date).toFixed(1)}kg）`;
+    infoEl.textContent = `${formatShortDate(latest.date)}：${formatWeightNum(latest.weight)}kg（ゆるい平均 ${formatWeightNum(maMap.get(latest.date))}kg）`;
 
     const W = 360;
     const H = 220;
@@ -739,7 +817,7 @@
         fill: '#9a938a',
         'font-size': 10.5
       });
-      label.textContent = val.toFixed(1);
+      label.textContent = formatWeightNum(val);
       svg.appendChild(label);
     }
 
@@ -765,7 +843,7 @@
         'font-size': 10,
         'font-weight': 600
       });
-      gLabel.textContent = `目標 ${goal.toFixed(1)}kg`;
+      gLabel.textContent = `目標 ${formatWeightNum(goal)}kg`;
       svg.appendChild(gLabel);
     }
 
@@ -835,7 +913,7 @@
         const moodStr = c.point.mood
           ? (TEXT_MOODS.includes(c.point.mood) ? `・${c.point.mood}` : ` ${c.point.mood}`)
           : '';
-        infoEl.textContent = `${formatShortDate(c.point.date)}：${c.point.weight.toFixed(1)}kg（ゆるい平均 ${c.ma.toFixed(1)}kg）${moodStr}`;
+        infoEl.textContent = `${formatShortDate(c.point.date)}：${formatWeightNum(c.point.weight)}kg（ゆるい平均 ${formatWeightNum(c.ma)}kg）${moodStr}`;
       });
       svg.appendChild(hit);
     });
@@ -940,7 +1018,7 @@
       } else {
         const weightSpan = document.createElement('span');
         weightSpan.className = 'history-weight';
-        weightSpan.textContent = `${rec.weight.toFixed(1)} kg`;
+        weightSpan.textContent = `${formatWeightNum(rec.weight)} kg`;
         top.appendChild(weightSpan);
       }
 
@@ -1009,7 +1087,14 @@
 
     // 目標体重
     const goalInput = document.getElementById('goal-weight-input');
+    const goalMasked = document.getElementById('goal-weight-masked');
+    const saveGoalBtn = document.getElementById('save-goal-btn');
     goalInput.value = state.settings.goalWeight !== null ? state.settings.goalWeight.toFixed(1) : '';
+    const maskGoal = isWeightHidden() && state.settings.goalWeight !== null;
+    goalInput.hidden = maskGoal;
+    goalMasked.hidden = !maskGoal;
+    saveGoalBtn.disabled = maskGoal;
+    saveGoalBtn.style.opacity = maskGoal ? '0.45' : '1';
 
     const box = document.getElementById('settings-milestone-box');
     const allWeights = getWeightRecords();
@@ -1021,20 +1106,26 @@
       box.hidden = false;
 
       if (state.settings.mode === 'keep') {
-        box.textContent = `今の体重は ${current.toFixed(1)}kg（目標 ${goal.toFixed(1)}kg）。キープモード中は前後1kgくらいのゆらぎを気にせず過ごしましょう ☕`;
+        box.textContent = `今の体重は ${formatWeightNum(current)}kg（目標 ${formatWeightNum(goal)}kg）。キープモード中は前後1kgくらいのゆらぎを気にせず過ごしましょう ☕`;
       } else if (diff <= 0) {
-        box.textContent = `今の体重 ${current.toFixed(1)}kg で目標クリア中！すばらしいです 🎉`;
+        box.textContent = `今の体重 ${formatWeightNum(current)}kg で目標クリア中！すばらしいです 🎉`;
       } else {
         const nextStep = diff > 0.5 ? round1(current - 0.5) : goal;
         const stepAmount = round1(current - nextStep);
-        box.textContent = `今の体重 ${current.toFixed(1)}kg → まずは「-${stepAmount.toFixed(1)}kg（${nextStep.toFixed(1)}kg）」を小さな通過点にしてみましょう 🌱（目標まであと ${diff.toFixed(1)}kg）`;
+        box.textContent = `今の体重 ${formatWeightNum(current)}kg → まずは「-${stepAmount.toFixed(1)}kg（${formatWeightNum(nextStep)}kg）」を小さな通過点にしてみましょう 🌱（目標まであと ${diff.toFixed(1)}kg）`;
       }
     } else if (state.settings.goalWeight !== null) {
       box.hidden = false;
-      box.textContent = `目標体重を ${state.settings.goalWeight.toFixed(1)}kg に設定しています。体重を記録すると小さな通過点が表示されます。`;
+      box.textContent = `目標体重を ${formatWeightNum(state.settings.goalWeight)}kg に設定しています。体重を記録すると小さな通過点が表示されます。`;
     } else {
       box.hidden = true;
     }
+
+    // 体重を伏字で隠す設定
+    const hideToggle = document.getElementById('hide-weight-toggle');
+    const tempNote = document.getElementById('hide-weight-temp-note');
+    hideToggle.checked = state.settings.hideWeight;
+    tempNote.hidden = state.ui.hideWeight === state.settings.hideWeight;
 
     applyTheme(state.settings.theme);
     renderPasscodeSettings();
@@ -1249,7 +1340,8 @@
     }
 
     state.records = [];
-    state.settings = { goalWeight: null, mode: 'lose', theme: 'green' };
+    state.settings = { goalWeight: null, mode: 'lose', theme: 'green', hideWeight: false };
+    state.ui.hideWeight = false;
     state.passcode = { initialized: false, enabled: false, code: null };
     state.ui.welcomeDismissed = false;
     state.ui.welcomeMessage = '';
@@ -1270,12 +1362,16 @@
 
   function openEditModal(rec) {
     state.ui.editingOriginalDate = rec.date;
+    state.ui.editingWeight = rec.isPass ? getLatestWeight(rec.date) : rec.weight;
     document.getElementById('edit-date').value = rec.date;
     document.getElementById('edit-is-pass').checked = Boolean(rec.isPass);
-    document.getElementById('edit-weight').value = rec.isPass
-      ? getLatestWeight(rec.date).toFixed(1)
-      : rec.weight.toFixed(1);
+    document.getElementById('edit-weight').value = state.ui.editingWeight.toFixed(1);
     document.getElementById('edit-weight-group').hidden = Boolean(rec.isPass);
+
+    const hidden = isWeightHidden();
+    document.getElementById('edit-weight').hidden = hidden;
+    document.getElementById('edit-weight-masked-wrap').hidden = !hidden;
+
     document.getElementById('edit-memo').value = rec.memo || '';
 
     document.querySelectorAll('#edit-stamps .chip-toggle').forEach((btn) => {
@@ -1303,12 +1399,16 @@
     const isPass = document.getElementById('edit-is-pass').checked;
     let weight = null;
     if (!isPass) {
-      const parsed = parseFloat(document.getElementById('edit-weight').value);
-      if (!Number.isFinite(parsed) || parsed < 20 || parsed > 250) {
-        showToast('体重は 20.0〜250.0 kg の範囲で入力してください');
-        return;
+      if (isWeightHidden()) {
+        weight = clampWeight(state.ui.editingWeight);
+      } else {
+        const parsed = parseFloat(document.getElementById('edit-weight').value);
+        if (!Number.isFinite(parsed) || parsed < 20 || parsed > 250) {
+          showToast('体重は 20.0〜250.0 kg の範囲で入力してください');
+          return;
+        }
+        weight = clampWeight(parsed);
       }
-      weight = clampWeight(parsed);
     }
 
     const stamps = Array.from(document.querySelectorAll('#edit-stamps .chip-toggle.active'))
@@ -1396,6 +1496,10 @@
           }
           if (s.mode === 'lose' || s.mode === 'keep') state.settings.mode = s.mode;
           if (THEME_META_COLORS[s.theme]) state.settings.theme = s.theme;
+          if (typeof s.hideWeight === 'boolean') {
+            state.settings.hideWeight = s.hideWeight;
+            state.ui.hideWeight = s.hideWeight;
+          }
         }
 
         saveData();
@@ -1511,6 +1615,39 @@
       }
     });
 
+    // ヘッダーの一時的な目隠し切り替えボタン（👁）
+    document.getElementById('quick-hide-btn').addEventListener('click', () => {
+      state.ui.hideWeight = !state.ui.hideWeight;
+      refreshAllWeightDisplays();
+      showToast(state.ui.hideWeight ? '体重を一時的に伏字にしました' : '体重を一時的に表示しました');
+    });
+
+    // 伏字中の体重欄をタップしたときの案内
+    document.getElementById('weight-masked').addEventListener('click', () => {
+      showToast('直接入力するときは画面上の👁ボタンで表示してください');
+    });
+
+    // 直接数値入力を draftWeight に同期
+    document.getElementById('weight-input').addEventListener('input', (e) => {
+      const parsed = parseFloat(e.target.value);
+      if (Number.isFinite(parsed)) {
+        state.ui.draftWeight = parsed;
+      }
+    });
+
+    // 体重を伏字で隠す設定トグル（localStorage に永続保存）
+    document.getElementById('hide-weight-toggle').addEventListener('change', (e) => {
+      state.settings.hideWeight = e.target.checked;
+      state.ui.hideWeight = e.target.checked;
+      saveData();
+      refreshAllWeightDisplays();
+      showToast(
+        state.settings.hideWeight
+          ? '体重を伏字で隠す設定をオンにしました'
+          : '体重を伏字で隠す設定をオフにしました'
+      );
+    });
+
     // 体重ステップボタン
     document.querySelectorAll('.step-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1618,6 +1755,10 @@
 
     // 目標体重
     document.getElementById('save-goal-btn').addEventListener('click', () => {
+      if (isWeightHidden() && state.settings.goalWeight !== null) {
+        showToast('目標体重を変更するときは画面上の👁ボタンで表示してください');
+        return;
+      }
       const val = parseFloat(document.getElementById('goal-weight-input').value);
       if (!Number.isFinite(val) || val < 20 || val > 250) {
         showToast('目標体重は 20.0〜250.0 kg の範囲で入力してください');
@@ -1626,7 +1767,7 @@
       state.settings.goalWeight = clampWeight(val);
       saveData();
       renderSettingsPanel();
-      showToast(`目標体重を ${state.settings.goalWeight.toFixed(1)}kg に設定しました`);
+      showToast(`目標体重を ${formatWeightNum(state.settings.goalWeight)}kg に設定しました`);
     });
 
     document.getElementById('clear-goal-btn').addEventListener('click', () => {
