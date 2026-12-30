@@ -2,6 +2,7 @@
   'use strict';
 
   const STORAGE_KEY = 'yurutto_weight_app_v1';
+  const PASSCODE_STORAGE_KEY = 'yurutto_passcode_v1';
   const DEFAULT_WEIGHT = 55.0;
 
   const THEME_META_COLORS = {
@@ -16,8 +17,15 @@
     water: '💧 お水飲んだ',
     walk: '👟 よく歩いた',
     snack: '🍪 おやつ控えめ',
-    sleep: '🌙 よく寝た'
+    sleep: '🌙 よく寝た',
+    bike: '🚴 エアロバイク',
+    workout: '💪 筋トレ',
+    ems: '⚡ EMS'
   };
+
+  const EMOJI_MOODS = ['😊', '😐', '😴', '🍰'];
+  const TEXT_MOODS = ['生理', '腰痛', '頭痛', '体調不良'];
+  const VALID_MOODS = [...EMOJI_MOODS, ...TEXT_MOODS];
 
   const WELCOME_MESSAGES = [
     'おひさしぶりです！また会えてうれしいです ☕',
@@ -49,6 +57,19 @@
       goalWeight: null,
       mode: 'lose', // 'lose' | 'keep'
       theme: 'green'
+    },
+    passcode: {
+      initialized: false,
+      enabled: false,
+      code: null
+    },
+    lock: {
+      active: false,
+      flow: 'unlock', // 'initial-create' | 'initial-confirm' | 'unlock' | 'settings-create' | 'settings-confirm'
+      isChangingExisting: false,
+      isChecking: false,
+      input: '',
+      firstEntry: ''
     },
     ui: {
       activeView: 'record',
@@ -180,6 +201,35 @@
     }
   }
 
+  function loadPasscode() {
+    try {
+      const raw = localStorage.getItem(PASSCODE_STORAGE_KEY);
+      if (!raw) {
+        state.passcode = { initialized: false, enabled: false, code: null };
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      const validCode = typeof parsed.code === 'string' && /^\d{4}$/.test(parsed.code)
+        ? parsed.code
+        : null;
+      state.passcode = {
+        initialized: Boolean(parsed.initialized),
+        enabled: Boolean(parsed.enabled && validCode),
+        code: parsed.enabled && validCode ? validCode : null
+      };
+    } catch (e) {
+      state.passcode = { initialized: false, enabled: false, code: null };
+    }
+  }
+
+  function savePasscode() {
+    try {
+      localStorage.setItem(PASSCODE_STORAGE_KEY, JSON.stringify(state.passcode));
+    } catch (e) {
+      showToast('パスコードの保存に失敗しました');
+    }
+  }
+
   function sanitizeRecords(records) {
     const byDate = new Map();
     for (const item of records) {
@@ -199,7 +249,7 @@
       const stamps = Array.isArray(item.stamps)
         ? item.stamps.filter((st) => Boolean(STAMP_LABELS[st]))
         : [];
-      const mood = ['😊', '😐', '😴', '🍰'].includes(item.mood) ? item.mood : null;
+      const mood = VALID_MOODS.includes(item.mood) ? item.mood : null;
       const memo = typeof item.memo === 'string' ? item.memo.slice(0, 200) : '';
 
       byDate.set(item.date, {
@@ -782,7 +832,9 @@
         style: 'cursor: pointer;'
       });
       hit.addEventListener('click', () => {
-        const moodStr = c.point.mood ? ` ${c.point.mood}` : '';
+        const moodStr = c.point.mood
+          ? (TEXT_MOODS.includes(c.point.mood) ? `・${c.point.mood}` : ` ${c.point.mood}`)
+          : '';
         infoEl.textContent = `${formatShortDate(c.point.date)}：${c.point.weight.toFixed(1)}kg（ゆるい平均 ${c.ma.toFixed(1)}kg）${moodStr}`;
       });
       svg.appendChild(hit);
@@ -873,7 +925,7 @@
 
       if (rec.mood) {
         const moodSpan = document.createElement('span');
-        moodSpan.className = 'history-mood';
+        moodSpan.className = TEXT_MOODS.includes(rec.mood) ? 'history-mood-text' : 'history-mood';
         moodSpan.textContent = rec.mood;
         dateWrap.appendChild(moodSpan);
       }
@@ -985,6 +1037,233 @@
     }
 
     applyTheme(state.settings.theme);
+    renderPasscodeSettings();
+  }
+
+  function renderPasscodeSettings() {
+    const statusText = document.getElementById('passcode-status-text');
+    const actionsOn = document.getElementById('passcode-actions-on');
+    const actionsOff = document.getElementById('passcode-actions-off');
+
+    if (state.passcode.enabled) {
+      statusText.textContent = '現在：ロック ON（アプリ起動時に4桁のパスコードが必要です）';
+      actionsOn.hidden = false;
+      actionsOff.hidden = true;
+    } else {
+      statusText.textContent = '現在：ロック OFF（パスコードなしで開けます）';
+      actionsOn.hidden = true;
+      actionsOff.hidden = false;
+    }
+  }
+
+  /* ---------- パスコードロック画面 ---------- */
+
+  function openLockScreen(flow, options = {}) {
+    state.lock.active = true;
+    state.lock.flow = flow;
+    state.lock.isChangingExisting = Boolean(options.isChangingExisting);
+    state.lock.isChecking = false;
+    state.lock.input = '';
+    state.lock.firstEntry = '';
+
+    // 起動ロック・初回設定中は記録やグラフが一切見えないよう本体を隠す
+    if (flow === 'unlock' || flow === 'initial-create' || flow === 'initial-confirm') {
+      document.getElementById('app-shell').hidden = true;
+    }
+
+    document.getElementById('lock-message').textContent = '';
+    document.getElementById('lock-screen').hidden = false;
+    updateLockScreenUI();
+  }
+
+  function closeLockScreenAndRevealApp() {
+    state.lock.active = false;
+    state.lock.isChecking = false;
+    state.lock.input = '';
+    state.lock.firstEntry = '';
+    document.getElementById('lock-screen').hidden = true;
+    document.getElementById('app-shell').hidden = false;
+  }
+
+  function updateLockScreenUI() {
+    const titleEl = document.getElementById('lock-title');
+    const subEl = document.getElementById('lock-subtitle');
+    const skipBtn = document.getElementById('lock-skip-btn');
+    const cancelBtn = document.getElementById('lock-cancel-btn');
+    const resetBtn = document.getElementById('lock-reset-btn');
+    const leftBtn = document.getElementById('keypad-left-btn');
+    const spacer = document.getElementById('keypad-spacer');
+
+    skipBtn.hidden = true;
+    cancelBtn.hidden = true;
+    resetBtn.hidden = true;
+    leftBtn.hidden = true;
+    spacer.hidden = false;
+
+    const flow = state.lock.flow;
+    if (flow === 'initial-create') {
+      titleEl.textContent = '4桁のパスコードを設定';
+      subEl.textContent = '次回から開くときに入力します';
+      skipBtn.hidden = false;
+    } else if (flow === 'initial-confirm') {
+      titleEl.textContent = '確認のためもう一度入力';
+      subEl.textContent = '同じ4桁の数字を入力してください';
+      leftBtn.textContent = 'やり直す';
+      leftBtn.hidden = false;
+      spacer.hidden = true;
+    } else if (flow === 'unlock') {
+      titleEl.textContent = 'パスコードを入力';
+      subEl.textContent = 'ゆるっと体重メモ';
+      resetBtn.hidden = false;
+    } else if (flow === 'settings-create') {
+      titleEl.textContent = state.lock.isChangingExisting
+        ? '新しいパスコードを設定'
+        : '4桁のパスコードを設定';
+      subEl.textContent = '4桁の数字を入力してください';
+      cancelBtn.hidden = false;
+    } else if (flow === 'settings-confirm') {
+      titleEl.textContent = '確認のためもう一度入力';
+      subEl.textContent = '同じ4桁の数字を入力してください';
+      leftBtn.textContent = 'やり直す';
+      leftBtn.hidden = false;
+      spacer.hidden = true;
+      cancelBtn.hidden = false;
+    }
+
+    renderPasscodeDots();
+  }
+
+  function renderPasscodeDots() {
+    const dots = document.querySelectorAll('#passcode-dots .passcode-dot');
+    dots.forEach((dot, idx) => {
+      dot.classList.toggle('filled', idx < state.lock.input.length);
+    });
+  }
+
+  function triggerLockError(message) {
+    const dotsWrap = document.getElementById('passcode-dots');
+    const msgEl = document.getElementById('lock-message');
+    state.lock.isChecking = true;
+    msgEl.textContent = message;
+    dotsWrap.classList.remove('shake');
+    void dotsWrap.offsetWidth;
+    dotsWrap.classList.add('shake');
+    state.lock.input = '';
+    setTimeout(() => {
+      state.lock.isChecking = false;
+      renderPasscodeDots();
+    }, 240);
+  }
+
+  function handlePasscodeDigit(digit) {
+    if (!state.lock.active || state.lock.isChecking) return;
+    if (state.lock.input.length >= 4) return;
+
+    state.lock.input += digit;
+    document.getElementById('lock-message').textContent = '';
+    renderPasscodeDots();
+
+    if (state.lock.input.length === 4) {
+      const entered = state.lock.input;
+      state.lock.isChecking = true;
+      setTimeout(() => {
+        state.lock.isChecking = false;
+        processCompletedPasscode(entered);
+      }, 120);
+    }
+  }
+
+  function handlePasscodeBackspace() {
+    if (!state.lock.active || state.lock.isChecking || state.lock.input.length === 0) return;
+    state.lock.input = state.lock.input.slice(0, -1);
+    renderPasscodeDots();
+  }
+
+  function processCompletedPasscode(entered) {
+    const flow = state.lock.flow;
+
+    if (flow === 'unlock') {
+      if (entered === state.passcode.code) {
+        closeLockScreenAndRevealApp();
+      } else {
+        triggerLockError('パスコードがちがいます。もう一度入力してください');
+      }
+      return;
+    }
+
+    if (flow === 'initial-create') {
+      state.lock.firstEntry = entered;
+      state.lock.input = '';
+      state.lock.flow = 'initial-confirm';
+      updateLockScreenUI();
+      return;
+    }
+
+    if (flow === 'initial-confirm') {
+      if (entered === state.lock.firstEntry) {
+        state.passcode = { initialized: true, enabled: true, code: entered };
+        savePasscode();
+        closeLockScreenAndRevealApp();
+        renderPasscodeSettings();
+        showToast('パスコードを設定しました 🔒');
+      } else {
+        state.lock.firstEntry = '';
+        state.lock.flow = 'initial-create';
+        updateLockScreenUI();
+        triggerLockError('パスコードが一致しませんでした。もう一度設定してください');
+      }
+      return;
+    }
+
+    if (flow === 'settings-create') {
+      state.lock.firstEntry = entered;
+      state.lock.input = '';
+      state.lock.flow = 'settings-confirm';
+      updateLockScreenUI();
+      return;
+    }
+
+    if (flow === 'settings-confirm') {
+      if (entered === state.lock.firstEntry) {
+        const wasChanging = state.lock.isChangingExisting;
+        state.passcode = { initialized: true, enabled: true, code: entered };
+        savePasscode();
+        closeLockScreenAndRevealApp();
+        renderPasscodeSettings();
+        showToast(wasChanging ? 'パスコードを変更しました 🔐' : 'パスコードロックをオンにしました 🔒');
+      } else {
+        state.lock.firstEntry = '';
+        state.lock.flow = 'settings-create';
+        updateLockScreenUI();
+        triggerLockError('パスコードが一致しませんでした。もう一度入力してください');
+      }
+    }
+  }
+
+  function resetAllAppData() {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(PASSCODE_STORAGE_KEY);
+    } catch (e) {
+      console.warn('リセット時の削除エラー:', e);
+    }
+
+    state.records = [];
+    state.settings = { goalWeight: null, mode: 'lose', theme: 'green' };
+    state.passcode = { initialized: false, enabled: false, code: null };
+    state.ui.welcomeDismissed = false;
+    state.ui.welcomeMessage = '';
+
+    applyTheme('green');
+    updateHeaderMode();
+    loadDateIntoRecordForm(getTodayString());
+    renderWelcomeBanner();
+    renderHistoryAndSettings();
+    switchView('record');
+
+    document.getElementById('reset-confirm-modal').hidden = true;
+    openLockScreen('initial-create');
+    showToast('すべてのデータをリセットしました');
   }
 
   /* ---------- 編集モーダル ---------- */
@@ -1366,6 +1645,83 @@
       });
     });
 
+    // パスコードロック設定
+    document.getElementById('enable-passcode-btn').addEventListener('click', () => {
+      openLockScreen('settings-create', { isChangingExisting: false });
+    });
+    document.getElementById('change-passcode-btn').addEventListener('click', () => {
+      openLockScreen('settings-create', { isChangingExisting: true });
+    });
+    document.getElementById('disable-passcode-btn').addEventListener('click', () => {
+      if (window.confirm('パスコードロックを解除（オフ）にしますか？')) {
+        state.passcode = { initialized: true, enabled: false, code: null };
+        savePasscode();
+        renderPasscodeSettings();
+        showToast('パスコードロックをオフにしました');
+      }
+    });
+
+    // ロック画面キーパッド・操作
+    document.querySelectorAll('#lock-keypad .keypad-btn[data-digit]').forEach((btn) => {
+      btn.addEventListener('click', () => handlePasscodeDigit(btn.dataset.digit));
+    });
+    document.getElementById('keypad-backspace-btn').addEventListener('click', handlePasscodeBackspace);
+    document.getElementById('keypad-left-btn').addEventListener('click', () => {
+      if (state.lock.flow === 'initial-confirm') {
+        state.lock.flow = 'initial-create';
+        state.lock.input = '';
+        state.lock.firstEntry = '';
+        document.getElementById('lock-message').textContent = '';
+        updateLockScreenUI();
+      } else if (state.lock.flow === 'settings-confirm') {
+        state.lock.flow = 'settings-create';
+        state.lock.input = '';
+        state.lock.firstEntry = '';
+        document.getElementById('lock-message').textContent = '';
+        updateLockScreenUI();
+      }
+    });
+    document.getElementById('lock-skip-btn').addEventListener('click', () => {
+      state.passcode = { initialized: true, enabled: false, code: null };
+      savePasscode();
+      closeLockScreenAndRevealApp();
+      renderPasscodeSettings();
+      showToast('あとから「履歴・設定」でいつでも設定できます');
+    });
+    document.getElementById('lock-cancel-btn').addEventListener('click', () => {
+      closeLockScreenAndRevealApp();
+    });
+
+    // パスコード忘れ時の全データリセット確認モーダル
+    document.getElementById('lock-reset-btn').addEventListener('click', () => {
+      document.getElementById('reset-confirm-modal').hidden = false;
+    });
+    document.getElementById('reset-cancel-btn').addEventListener('click', () => {
+      document.getElementById('reset-confirm-modal').hidden = true;
+    });
+    document.getElementById('reset-confirm-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'reset-confirm-modal') {
+        document.getElementById('reset-confirm-modal').hidden = true;
+      }
+    });
+    document.getElementById('reset-execute-btn').addEventListener('click', resetAllAppData);
+
+    // 物理キーボード入力対応（ロック画面表示中）
+    document.addEventListener('keydown', (e) => {
+      if (!state.lock.active) return;
+      if (!document.getElementById('reset-confirm-modal').hidden) return;
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        handlePasscodeDigit(e.key);
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        handlePasscodeBackspace();
+      } else if (e.key === 'Escape' && (state.lock.flow === 'settings-create' || state.lock.flow === 'settings-confirm')) {
+        e.preventDefault();
+        closeLockScreenAndRevealApp();
+      }
+    });
+
     // バックアップ
     document.getElementById('export-json-btn').addEventListener('click', exportJson);
     document.getElementById('export-csv-btn').addEventListener('click', exportCsv);
@@ -1417,6 +1773,7 @@
 
   function init() {
     loadData();
+    loadPasscode();
     applyTheme(state.settings.theme);
     updateHeaderMode();
 
@@ -1428,7 +1785,17 @@
     bindEvents();
     loadDateIntoRecordForm(today);
     renderWelcomeBanner();
+    renderPasscodeSettings();
     registerServiceWorker();
+
+    // 初回アクセス時はパスコード設定画面、2回目以降ロックONならロック画面を表示
+    if (!state.passcode.initialized) {
+      openLockScreen('initial-create');
+    } else if (state.passcode.enabled) {
+      openLockScreen('unlock');
+    } else {
+      closeLockScreenAndRevealApp();
+    }
   }
 
   document.addEventListener('DOMContentLoaded', init);

@@ -17,7 +17,72 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="app-shell">
+  <!-- パスコードロック画面（起動時に未解除なら表示・記録は見せない） -->
+  <div class="lock-screen" id="lock-screen" hidden role="dialog" aria-modal="true" aria-labelledby="lock-title">
+    <div class="lock-container">
+      <div class="lock-header">
+        <div class="lock-emblem" aria-hidden="true">🍀</div>
+        <h2 class="lock-title" id="lock-title">パスコードを入力</h2>
+        <p class="lock-subtitle" id="lock-subtitle">ゆるっと体重メモ</p>
+      </div>
+
+      <div class="passcode-dots" id="passcode-dots" aria-label="4桁のパスコード入力状況">
+        <span class="passcode-dot"></span>
+        <span class="passcode-dot"></span>
+        <span class="passcode-dot"></span>
+        <span class="passcode-dot"></span>
+      </div>
+
+      <p class="lock-message" id="lock-message" role="alert"></p>
+
+      <div class="keypad" id="lock-keypad" role="group" aria-label="数字キーパッド">
+        <button type="button" class="keypad-btn" data-digit="1">1</button>
+        <button type="button" class="keypad-btn" data-digit="2">2</button>
+        <button type="button" class="keypad-btn" data-digit="3">3</button>
+        <button type="button" class="keypad-btn" data-digit="4">4</button>
+        <button type="button" class="keypad-btn" data-digit="5">5</button>
+        <button type="button" class="keypad-btn" data-digit="6">6</button>
+        <button type="button" class="keypad-btn" data-digit="7">7</button>
+        <button type="button" class="keypad-btn" data-digit="8">8</button>
+        <button type="button" class="keypad-btn" data-digit="9">9</button>
+        <button type="button" class="keypad-btn keypad-btn-ghost" id="keypad-left-btn" hidden></button>
+        <span class="keypad-spacer" id="keypad-spacer"></span>
+        <button type="button" class="keypad-btn" data-digit="0">0</button>
+        <button type="button" class="keypad-btn keypad-btn-action" id="keypad-backspace-btn" aria-label="1文字消す">⌫</button>
+      </div>
+
+      <div class="lock-footer">
+        <button type="button" class="lock-sub-btn" id="lock-skip-btn" hidden>
+          ロックなしで始める（あとで設定できます）
+        </button>
+        <button type="button" class="lock-sub-btn" id="lock-cancel-btn" hidden>
+          キャンセル
+        </button>
+        <button type="button" class="lock-reset-btn" id="lock-reset-btn" hidden>
+          全データをリセットしてやり直す
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 全データリセット確認モーダル -->
+  <div class="modal-backdrop modal-backdrop-top" id="reset-confirm-modal" hidden role="dialog" aria-modal="true" aria-labelledby="reset-modal-title">
+    <div class="modal-sheet modal-sheet-center">
+      <div class="modal-header">
+        <h3 id="reset-modal-title">全データをリセットしますか？</h3>
+      </div>
+      <p class="reset-modal-desc">
+        パスコードを忘れた場合、これまでの体重記録・設定・パスコードをすべて削除して最初からやり直せます。<br>
+        <strong>※ 削除したデータは元に戻せません。</strong>
+      </p>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="reset-cancel-btn">キャンセル</button>
+        <button type="button" class="btn btn-danger-soft" id="reset-execute-btn">すべてリセットする</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="app-shell" id="app-shell" hidden>
     <!-- ヘッダー -->
     <header class="app-header">
       <div class="header-title-wrap">
@@ -119,16 +184,28 @@
               <span class="stamp-circle" aria-hidden="true">🌙</span>
               <span class="stamp-label">よく寝た</span>
             </button>
+            <button type="button" class="stamp-btn" data-stamp="bike" aria-pressed="false">
+              <span class="stamp-circle" aria-hidden="true">🚴</span>
+              <span class="stamp-label">エアロバイク</span>
+            </button>
+            <button type="button" class="stamp-btn" data-stamp="workout" aria-pressed="false">
+              <span class="stamp-circle" aria-hidden="true">💪</span>
+              <span class="stamp-label">筋トレ</span>
+            </button>
+            <button type="button" class="stamp-btn" data-stamp="ems" aria-pressed="false">
+              <span class="stamp-circle" aria-hidden="true">⚡</span>
+              <span class="stamp-label">EMS</span>
+            </button>
           </div>
         </div>
 
         <!-- きぶんの顔文字 -->
         <div class="card optional-card">
           <div class="card-head-row">
-            <h2 class="section-label">きょうのきぶん</h2>
+            <h2 class="section-label">今日の気分</h2>
             <span class="optional-tag">任意・1つ</span>
           </div>
-          <div class="moods-grid" id="moods-grid" role="group" aria-label="きょうのきぶん">
+          <div class="moods-grid" id="moods-grid" role="group" aria-label="今日の気分">
             <button type="button" class="mood-btn" data-mood="😊" aria-pressed="false">
               <span class="mood-emoji" aria-hidden="true">😊</span>
               <span class="mood-label">いい感じ</span>
@@ -144,6 +221,18 @@
             <button type="button" class="mood-btn" data-mood="🍰" aria-pressed="false">
               <span class="mood-emoji" aria-hidden="true">🍰</span>
               <span class="mood-label">ごほうび</span>
+            </button>
+            <button type="button" class="mood-btn mood-btn-text" data-mood="生理" aria-pressed="false">
+              <span class="mood-text-label">生理</span>
+            </button>
+            <button type="button" class="mood-btn mood-btn-text" data-mood="腰痛" aria-pressed="false">
+              <span class="mood-text-label">腰痛</span>
+            </button>
+            <button type="button" class="mood-btn mood-btn-text" data-mood="頭痛" aria-pressed="false">
+              <span class="mood-text-label">頭痛</span>
+            </button>
+            <button type="button" class="mood-btn mood-btn-text" data-mood="体調不良" aria-pressed="false">
+              <span class="mood-text-label">体調不良</span>
             </button>
           </div>
         </div>
@@ -326,6 +415,27 @@
             </div>
           </div>
 
+          <!-- パスコードロック設定 -->
+          <div class="card settings-card">
+            <h2 class="settings-heading">パスコードロック</h2>
+            <p class="setting-hint" id="passcode-status-text">
+              現在：ロック OFF
+            </p>
+            <div class="backup-actions" id="passcode-actions-on" hidden>
+              <button type="button" class="btn btn-soft" id="change-passcode-btn">
+                パスコードを変更する
+              </button>
+              <button type="button" class="btn btn-ghost" id="disable-passcode-btn">
+                ロックをオフにする
+              </button>
+            </div>
+            <div class="backup-actions" id="passcode-actions-off">
+              <button type="button" class="btn btn-soft" id="enable-passcode-btn">
+                4桁のパスコードを設定する
+              </button>
+            </div>
+          </div>
+
           <!-- データ保存・バックアップ -->
           <div class="card settings-card">
             <h2 class="settings-heading">データ管理・バックアップ</h2>
@@ -408,6 +518,9 @@
             <button type="button" class="chip-toggle" data-stamp="walk">👟 よく歩いた</button>
             <button type="button" class="chip-toggle" data-stamp="snack">🍪 おやつ控えめ</button>
             <button type="button" class="chip-toggle" data-stamp="sleep">🌙 よく寝た</button>
+            <button type="button" class="chip-toggle" data-stamp="bike">🚴 エアロバイク</button>
+            <button type="button" class="chip-toggle" data-stamp="workout">💪 筋トレ</button>
+            <button type="button" class="chip-toggle" data-stamp="ems">⚡ EMS</button>
           </div>
         </div>
 
@@ -418,6 +531,10 @@
             <button type="button" class="chip-toggle" data-mood="😐">😐 ふつう</button>
             <button type="button" class="chip-toggle" data-mood="😴">😴 ねむい</button>
             <button type="button" class="chip-toggle" data-mood="🍰">🍰 ごほうび</button>
+            <button type="button" class="chip-toggle" data-mood="生理">生理</button>
+            <button type="button" class="chip-toggle" data-mood="腰痛">腰痛</button>
+            <button type="button" class="chip-toggle" data-mood="頭痛">頭痛</button>
+            <button type="button" class="chip-toggle" data-mood="体調不良">体調不良</button>
           </div>
         </div>
 

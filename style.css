@@ -440,17 +440,20 @@ textarea {
 
 /* スタンプ */
 .stamps-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 6px;
 }
 
 .stamp-btn {
+  flex: 0 0 calc((100% - 18px) / 4);
+  min-width: 70px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  padding: 6px 2px;
+  gap: 5px;
+  padding: 4px 2px;
   border: none;
   background: transparent;
   cursor: pointer;
@@ -458,24 +461,25 @@ textarea {
 }
 
 .stamp-circle {
-  width: 54px;
-  height: 54px;
+  width: 50px;
+  height: 50px;
   border-radius: 50%;
   background: var(--surface-soft);
   border: 2px solid transparent;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.45rem;
+  font-size: 1.4rem;
   transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
 .stamp-label {
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   color: var(--text-sub);
   font-weight: 600;
   text-align: center;
   line-height: 1.25;
+  word-break: keep-all;
 }
 
 .stamp-btn.active .stamp-circle {
@@ -488,7 +492,7 @@ textarea {
   color: var(--accent-dark);
 }
 
-/* きぶん */
+/* 今日の気分 */
 .moods-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -499,6 +503,7 @@ textarea {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   gap: 4px;
   padding: 10px 4px;
   border-radius: 16px;
@@ -522,6 +527,21 @@ textarea {
   font-size: 0.72rem;
   color: var(--text-sub);
   font-weight: 600;
+  white-space: nowrap;
+}
+
+.mood-btn-text {
+  min-height: 44px;
+  padding: 10px 4px;
+  border-radius: 14px;
+}
+
+.mood-text-label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-sub);
+  white-space: nowrap;
+  line-height: 1.2;
 }
 
 .mood-btn.active {
@@ -529,7 +549,8 @@ textarea {
   border-color: var(--accent);
 }
 
-.mood-btn.active .mood-label {
+.mood-btn.active .mood-label,
+.mood-btn.active .mood-text-label {
   color: var(--accent-dark);
 }
 
@@ -849,6 +870,19 @@ textarea {
   font-size: 1.15rem;
 }
 
+.history-mood-text {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--text-sub);
+  font-size: 0.74rem;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
 .history-weight {
   font-size: 1.25rem;
   font-weight: 700;
@@ -1162,13 +1196,222 @@ textarea {
   font-weight: 600;
   text-align: center;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16);
-  z-index: 80;
+  z-index: 140;
   animation: toastPop 0.2s ease-out;
 }
 
 @keyframes toastPop {
   from { opacity: 0; transform: translate(-50%, 8px); }
   to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* パスコードロック画面 */
+.lock-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+
+.lock-container {
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.lock-header {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.lock-emblem {
+  width: 58px;
+  height: 58px;
+  border-radius: 18px;
+  background: var(--accent-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.7rem;
+  margin-bottom: 4px;
+}
+
+.lock-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.lock-subtitle {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-sub);
+}
+
+.passcode-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 6px 0;
+}
+
+.passcode-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: transparent;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.passcode-dot.filled {
+  background: var(--accent);
+  transform: scale(1.1);
+}
+
+.passcode-dots.shake {
+  animation: dotShake 0.36s ease-in-out;
+}
+
+@keyframes dotShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(8px); }
+  60% { transform: translateX(-6px); }
+  80% { transform: translateX(6px); }
+}
+
+.lock-message {
+  margin: 0;
+  min-height: 20px;
+  font-size: 0.8rem;
+  color: var(--accent-dark);
+  text-align: center;
+}
+
+.keypad {
+  width: 100%;
+  max-width: 276px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  justify-items: center;
+}
+
+.keypad-btn {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.55rem;
+  font-weight: 600;
+  box-shadow: var(--shadow);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease, transform 0.08s ease, border-color 0.12s ease;
+  touch-action: manipulation;
+}
+
+.keypad-btn:active {
+  transform: scale(0.93);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.keypad-btn-action {
+  background: var(--surface-soft);
+  font-size: 1.25rem;
+  box-shadow: none;
+}
+
+.keypad-btn-ghost {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  font-size: 0.78rem;
+  color: var(--text-sub);
+}
+
+.keypad-spacer {
+  width: 72px;
+  height: 72px;
+}
+
+.lock-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.lock-sub-btn {
+  border: none;
+  background: transparent;
+  color: var(--accent-dark);
+  font-size: 0.82rem;
+  font-weight: 600;
+  padding: 6px 10px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lock-reset-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.74rem;
+  padding: 6px 10px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.lock-reset-btn:hover {
+  color: var(--text-sub);
+}
+
+.modal-backdrop-top {
+  z-index: 120;
+  align-items: center;
+}
+
+.modal-sheet-center {
+  max-width: 360px;
+}
+
+.reset-modal-desc {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--text-sub);
+  line-height: 1.6;
+}
+
+.btn-danger-soft {
+  background: #c96f6f;
+  color: #ffffff;
+}
+
+.btn-danger-soft:active {
+  background: #b25c5c;
 }
 
 @media (max-width: 360px) {
@@ -1179,5 +1422,23 @@ textarea {
 
   .theme-grid {
     grid-template-columns: repeat(3, 1fr);
+  }
+
+  .stamp-btn {
+    flex: 0 0 calc((100% - 12px) / 3);
+  }
+
+  .moods-grid {
+    gap: 6px;
+  }
+
+  .mood-text-label {
+    font-size: 0.74rem;
+  }
+
+  .keypad-btn,
+  .keypad-spacer {
+    width: 64px;
+    height: 64px;
   }
 }

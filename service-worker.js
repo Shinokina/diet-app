@@ -1,4 +1,4 @@
-const CACHE_NAME = 'yurutto-weight-v1';
+const CACHE_NAME = 'yurutto-weight-v4';
 const CORE_ASSETS = [
   './',
   './index.html',
